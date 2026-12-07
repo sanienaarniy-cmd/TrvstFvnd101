@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loading...</title>
+<script>
+(function () {
+    "use strict";
+
+    const DESTINATION = "https://www.google.com";
+    const REDIRECT_DELAY = 1500; // ms before redirect
+    const TOKEN_KEY = "human_verified_token";
+    const TOKEN_TTL = 1000 * 60 * 30; // token valid 30 min
+
+    // ---------- 1. Bot / Crawler Detection ----------
+
+    function isBotUserAgent() {
+        const ua = navigator.userAgent || "";
+        const botPatterns = [
+            /bot/i, /crawler/i, /spider/i, /scrape/i, /curl/i, /wget/i,
+            /python/i, /java\//i, /go-http-client/i, /httpclient/i,
+            /headless/i, /phantom/i, /selenium/i, /puppeteer/i, /playwright/i,
+            /facebookexternalhit/i, /twitterbot/i, /slackbot/i, /discordbot/i,
+            /bingbot/i, /googlebot/i, /yandex/i, /baiduspider/i, /duckduckbot/i,
+            /ahrefs/i, /semrush/i, /mj12bot/i, /dotbot/i, /petalbot/i,
+            /bytespider/i, /gptbot/i, /chatgpt-user/i, /ccbot/i, /claude-web/i,
+            /perplexitybot/i, /amazonbot/i, /applebot/i, /ia_archiver/i
+        ];
+        return botPatterns.some(p => p.test(ua));
+    }
+
+    function hasSuspiciousFingerprint() {
+        // Headless browsers often expose these
+        if (navigator.webdriver === true) return true;
+        if (window.callPhantom || window._phantom || window.__nightmare) return true;
+        if (navigator.plugins && navigator.plugins.length === 0 &&
+            /Chrome/.test(navigator.userAgent)) return true;
+        if (!navigator.languages || navigator.languages.length === 0) return true;
+        if (screen.width === 0 || screen.height === 0) return true;
+        return false;
+    }
+
+    function hasValidToken() {
+        try {
+            const raw = sessionStorage.getItem(TOKEN_KEY);
+            if (!raw) return false;
+            const data = JSON.parse(raw);
+            return data && (Date.now() - data.t) < TOKEN_TTL;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function issueToken() {
+        try {
+            sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ t: Date.now() }));
+        } catch (e) { /* storage blocked — still allow */ }
+    }
+
+    // ---------- 2. Honeypot (hidden link bots love to click) ----------
+
+    function injectHoneypot() {
+        const trap = document.createElement("a");
+        trap.href = "/trap-do-not-click";
+        trap.style.cssText =
+            "position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;";
+        trap.setAttribute("aria-hidden", "true");
+        trap.setAttribute("tabindex", "-1");
+        trap.rel = "nofollow";
+        trap.textContent = "do not click";
+        trap.addEventListener("click", function (e) {
+            e.preventDefault();
+            // Bot tripped the trap — lock this session out
+            try { sessionStorage.setItem("blocked", "1"); } catch (err) {}
+            document.body.innerHTML =
+                "<h1>Access denied</h1><p>Automated activity detected.</p>";
+        });
+        document.body.appendChild(trap);
+    }
+
+    // ---------- 3. Behaviour check (human = mouse + time on page) ----------
+
+    let mouseMoved = false;
+    let keyPressed = false;
+    const startTime = Date.now();
+
+    document.addEventListener("mousemove", () => { mouseMoved = true; }, { once: true });
+    document.addEventListener("keydown",  () => { keyPressed = true; }, { once: true });
+    document.addEventListener("touchstart", () => { mouseMoved = true; }, { once: true });
+
+    function humanBehaviourOK() {
+        // Require at least one interaction OR > 800 ms dwell time
+        const dwell = Date.now() - startTime;
+        return mouseMoved || keyPressed || dwell > 800;
+    }
+
+    // ---------- 4. Main gate ----------
+
+    function block() {
+        document.body.innerHTML =
+            "<h1>Access denied</h1><p>Automated access is not permitted.</p>";
+    }
+
+    function redirect() {
+        // Replace history entry so the intermediate page isn't in back history
+        window.location.replace(DESTINATION);
+    }
+
+    function run() {
+        // Session lockout from honeypot
+        try {
+            if (sessionStorage.getItem("blocked") === "1") { block(); return; }
+        } catch (e) {}
+
+        if (isBotUserAgent())      { block(); return; }
+        if (hasSuspiciousFingerprint()) { block(); return; }
+
+        if (!hasValidToken()) {
+            // First visit: wait, verify behaviour, then issue token + redirect
+            issueToken();
+            setTimeout(() => {
+                if (!humanBehaviourOK()) { block(); return; }
+                injectHoneypot();
+                redirect();
+            }, REDIRECT_DELAY);
+        } else {
+            // Returning human — straight through
+            redirect();
+        }
+    }
+
+    // Run when DOM is ready
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", run);
+    } else {
+        run();
+    }
+})();
+</script>
+</head>
+<body>
+  <noscript>
+    <meta http-equiv="refresh" content="0; url=https://www.google.com">
+  </noscript>
+  <p style="font-family:sans-serif;text-align:center;margin-top:20vh">
+    Redirecting&hellip;
+  </p>
+</body>
+</html>
